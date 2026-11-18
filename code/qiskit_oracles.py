@@ -27,12 +27,9 @@ class QiskitAnglePhaseCodec(AnglePhaseCodec):
     """Use the shared angle convention within its supported numerical range.
 
     Each field needs 1--52 bits and their sum must fit a uint64 lookup word.
-    More theta bits can round the endpoint code past its field and corrupt
-    phase bits in float64 arithmetic. Reject that range instead of silently
-    accepting it. This bound does not promise useful extra accuracy at every
-    precision: angles and phases are still calculated with ordinary floats.
-    At 52 theta bits, even the zero-value endpoint can round one code low;
-    trigonometric evaluation also leaves residuals near machine precision.
+    The shared codec maps a half-turn to its exact integer endpoint. Interior
+    angles and phases still use float64 arithmetic, so additional bits need
+    not improve accuracy. Evaluating cos(pi/2) also leaves a small residual.
     """
 
     def __post_init__(self) -> None:

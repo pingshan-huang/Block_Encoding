@@ -50,13 +50,20 @@ class AnglePhaseCodec:  # Encode theta and phase in one integer word.
     def phase_levels(self) -> int:  # Calculate phase's integer range.
         return 1 << self.phase_bits  # Return 2**phase_bits.
 
-    def encode_theta(self, theta: float) -> int:  # Quantize theta.
-        bounded = float(np.clip(theta, 0.0, np.pi))  # Restrict to [0,pi].
-        return int(round(bounded * self.theta_levels / np.pi))  # Encode theta.
+    def encode_theta(self, theta: float) -> int:
+        """Quantize a flag angle, keeping the half-turn inside the theta field."""
+        bounded = float(np.clip(theta, 0.0, np.pi))
+        levels = self.theta_levels
+        if bounded == np.pi:
+            # The largest code may round to the next power of two as a float.
+            return levels
+        return min(levels, round(bounded * levels / np.pi))
 
     def decode_theta(self, code: int) -> float:  # Decode theta.
         if not 0 <= code <= self.theta_levels:  # Validate the code.
             raise ValueError("theta code is out of range")  # Reject invalid input.
+        if code == self.theta_levels:
+            return float(np.pi)
         return float(code * np.pi / self.theta_levels)  # Recover radians.
 
     def encode_phase(self, phase: float) -> int:  # Quantize phase.
