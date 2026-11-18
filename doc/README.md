@@ -1,46 +1,12 @@
-# Grouped PMR block encoding
+# NumPy sparse reference
 
-The `code` directory contains a framework-independent NumPy implementation of
-the grouped block-encoding circuit:
+The sparse implementation in `code/` evolves a dictionary keyed by (flag, packed word, move row, system basis state). The workspace word is an integer, so storing 28 angle/phase bits does not allocate a dense array of $2^{28}$ amplitudes. The number of occupied states still depends on the circuit. The accumulator in `code/state.py` drops combined amplitudes of magnitude at most $10^{-15}$.
 
-`PREP -> r -> R -> r_dagger -> MOVE -> PREP_dagger`
-
-The implementation does not use Qrisp. Lowercase `r` stores fixed-point
-representations of `theta` and `phase` directly in the `b` register.
-
-## Code files
-
-- `main.py`: assembles and verifies the complete circuit flow.
-- `pmr_model.py`: validates the PMR Hamiltonian input.
-- `value.py`: evaluates normalized centered coefficients.
-- `rotation_codec.py`: encodes and decodes fixed-point theta and phase.
-- `r_block.py`: reversibly XOR-loads the encoded data into `b`.
-- `flag_rotation.py`: applies uppercase `R` from the decoded `b` value.
-- `move.py`: applies the move-controlled system permutation.
-- `prep.py`: implements PREP and PREP dagger.
-- `state.py`: provides the sparse `(f,b,m,x)` state representation.
-- `test.py`: tests every primitive and the complete encoded block.
-
-The sparse simulator stores only active basis states, so increasing the number
-of fixed-point workspace bits does not allocate an array of size `2**b_bits`.
-
-## Setup
-
-From the project root:
+Use the [root installation and run instructions](../README.md#installation). With the interpreter selected there, run the reference and its eight sparse tests from the repository root:
 
 ```powershell
-py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r .\code\requirements.txt
+& $python -B -X utf8 code/main.py
+& $python -B -m unittest discover -s code -p test.py
 ```
 
-## Run
-
-```powershell
-.\code\run.cmd
-```
-
-## Test
-
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s .\code -p "test.py" -v
-```
+Earlier repository history contains a Qrisp implementation. This reference uses NumPy. For the executable Qiskit circuit, its two interfaces and measured resources, see the [circuit review](qiskit_review.md).

@@ -6,6 +6,116 @@ Review date: 2026-11-12. Original circuits: Antonio commit
 `circuit-review-optimization`. The original review was completed locally before
 the separate integration onto the existing Zayar history.
 
+## Publication verification on 2026-11-18
+
+The final circuit shares a multi-controlled X across the set bits of one lookup
+word or MOVE mask. Let `p` be an arbitrary selected target bit and `c` the
+control predicate. On each other selected bit, two CXs contribute
+`p XOR (p XOR c) = c`. The pivot also changes by `c`. This is the same mask
+XOR on every computational basis input, including a nonzero workspace, and
+therefore on superpositions. The construction uses existing targets.
+Single-control masks still use direct CXs. Gray traversal, the required lookup
+uncomputation, PREP and flag rotation retain their prior roles.
+
+The shared angle codec now encodes a half-turn directly as the largest theta
+integer and decodes that integer to pi. This fixes the sparse codec's former
+spill into the phase field at 54 and 63 theta bits and a one-code endpoint
+error at 52 bits. Floating-point evaluation of `cos(pi/2)` still leaves a
+residual. The existing Qiskit width checks remain in force.
+
+**Final suite.** Windows x64, Python 3.14.7, NumPy 2.4.6, Qiskit 2.6.2 and
+SciPy 1.18.1. Pip reported no broken requirements. All 104 tests passed
+(58 core, 8 sparse, 7 original modular, 22 circuit/primitive, 9 integration).
+The five final suite runs had zero failures, errors or skips and emitted no
+warnings. New regressions cover arbitrary initial pivot values and a mask with
+three set bits, direct single-control MOVE, and half-turn packing.
+
+**Resource comparison.** Each triple is original / previously reviewed / final.
+All three versions were rerun using the same two Hamiltonians, explicit bounds,
+3+4-bit fields, barriers disabled, `u,cx` basis, optimization level 1, seed 7
+and no coupling map. Counts agree across both interfaces. Depth is in circuit
+layers. The transpiler counts describe ideal basis circuits.
+
+| Metric | One system qubit | Two system qubits |
+| --- | --- | --- |
+| Total / ancilla / workspace qubits, each version | 10 / 9 / 7 | 12 / 10 / 7 |
+| Logical gates | 62 / 46 / 50 | 241 / 135 / 154 |
+| Logical depth | 26 / 27 / 27 | 103 / 88 / 83 |
+| Transpiled gates | 1234 / 1238 / 1198 | 4453 / 4524 / 4075 |
+| Transpiled CX | 569 / 571 / 555 | 2078 / 2110 / 1902 |
+| Transpiled depth | 573 / 571 / 533 | 2646 / 2706 / 2233 |
+| Function interface build median (ms, five builds) | 1.245 / 0.948 / 1.364 | 3.046 / 3.326 / 2.640 |
+| Modular interface build median (ms, five builds) | 0.857 / 1.393 / 0.836 | 3.008 / 2.942 / 2.056 |
+| Ideal-target spectral error (all versions to shown precision) | 0.04725935 | 0.08645367 |
+| Quantized-target spectral error | 1.99e-15 / 5.29e-15 / 4.49e-15 | 7.78e-14 / 5.30e-14 / 3.49e-14 |
+
+The extra CXs around the pivot increase the logical gate count relative to
+the previous review. Replacing repeated wide controls nevertheless saves 16
+and 208 CXs after decomposition on these fixtures. Build-time samples vary by
+interface and fixture. Routing, noise, hardware performance, and speedups on
+larger inputs remain unmeasured.
+
+The dense checks kept the original acceptance thresholds. On six and eight
+total qubits (1+2 bits), final versus previously reviewed full-operator
+Frobenius differences were 0 and 2.81e-13. Against the original they were
+3.59e-15 and 2.82e-13. The largest final unitarity residual was 1.83e-12,
+below 1e-10, with no global-phase alignment. At 3+4 bits both final interfaces
+agreed with independent quantization within 1e-12 in spectral norm.
+The **sparse** 12+16-bit example retained ideal error 1.27724e-6 and
+quantized-target error 2.94e-16. Scientific interpretation and matrices are
+given in the [one-system-qubit example](../README.md#one-system-qubit-example).
+
+## Earlier November 18 checkpoint at `5861da9`
+
+Verified at Zayar commit `5861da95908184160fa5296a3914d667d204be26`. The
+November 12 results below are historical. This run used a fresh Windows x64
+environment with CPython 3.14.7, NumPy 2.4.6, Qiskit 2.6.2 and SciPy 1.18.1.
+Both direct dependencies satisfy the unchanged requirements. Pip reported no
+broken requirements. All five suites ran in this single environment.
+
+| Suite | Discovered | Passed | Failed | Errors | Skipped |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mathematical core | 58 | 58 | 0 | 0 | 0 |
+| NumPy sparse simulator | 7 | 7 | 0 | 0 | 0 |
+| Original modular circuit tests | 7 | 7 | 0 | 0 | 0 |
+| Circuit and primitive regressions | 20 | 20 | 0 | 0 | 0 |
+| Modular integration | 9 | 9 | 0 | 0 | 0 |
+| Total | 101 | 101 | 0 | 0 | 0 |
+
+Both interfaces reproduced the following results with the historical fixtures,
+3+4 bits, barriers disabled, basis `u,cx`, optimization level 1, seed 7 and no
+coupling map. Each arrow compares the pinned original circuit to the integration
+using the same Qiskit 2.6.2 compiler. The errors are for the reviewed circuit.
+
+| System qubits | Logical gates | Logical depth | CX | Transpiled depth | Ideal spectral error | Quantized spectral error |
+| ---: | --- | --- | --- | --- | ---: | ---: |
+| 1 | 62 → 46 | 26 → 27 | 569 → 571 | 573 → 571 | 0.04725934672712139 | 5.29e-15 |
+| 2 | 241 → 135 | 103 → 88 | 2078 → 2110 | 2646 → 2706 | 0.0864536697321215 | 5.30e-14 |
+
+The quantized-target acceptance threshold is $10^{-12}$. In separate
+1+2-bit comparisons the full original and reviewed unitaries differed by
+$3.59\times10^{-15}$ (six qubits) and $5.56\times10^{-14}$ (eight qubits)
+in Frobenius norm without phase alignment. Both interfaces passed the
+$10^{-10}$ threshold. The largest unitarity residual was $2.39\times10^{-12}$.
+The [root example](../README.md#one-system-qubit-example) gives the independently
+calculated target and sparse versus statevector results.
+
+**Review findings.** Exact control patterns project onto disjoint subspaces.
+Changing only the differing control X masks between adjacent patterns and
+restoring the final mask gives the same operator on every basis input, hence
+on superpositions. The tiny-angle fix preserves gates selected by nonzero
+integer codes in the circuit builder. The small-word rotation tests isolate
+that gate decision. They do not exercise synthesis and execution at every
+high physical control width. The public extraction helper assumes a unitary
+input, and the PMR direct initializer assumes prevalidated arrays. Use
+`PMRModel.from_coefficients` for new input. Mixing the two flat `main.py`
+entry points inside a process still calls for deliberate import isolation.
+
+The prior review reproduced a sparse theta-field spill at 54 bits and a one-code
+endpoint error at 52 bits. The publication verification above records the fix.
+Sections A–H below document the earlier integration and its measurements.
+The reproduction recipe in section F covers all three versions.
+
 ## A. Original implementation
 
 Antonio supplied two front ends for the same grouped PMR construction. The
@@ -228,7 +338,7 @@ Version probes confirmed Python 3.12.14 / NumPy 2.3.5 for the core and sparse
 suites, and Python 3.14.7 / Qiskit 2.5.2 / NumPy 2.5.2 for circuit verification.
 Qiskit was unavailable in the first environment. A requirements-compliant
 Qiskit environment was not available among these existing runtimes; the
-`numpy<2.5` compatibility limitation remains unresolved. No dependencies or
+`numpy<2.5` compatibility check was outstanding at the time. No dependencies or
 assertions were changed to obtain these results.
 
 ## E. Optimization measurements
@@ -320,6 +430,8 @@ $circuitPython = 'python'  # Interpreter with Qiskit available.
 git diff --check
 ```
 
+### Reproducing the comparison
+
 The benchmark driver supports both a reviewed checkout and an exported source
 snapshot of Antonio's pinned commit given above. Export the Python sources in
 `code/` and `Block Encoding Circuit/`, retaining their relative layout and the
@@ -327,23 +439,42 @@ original mathematical model used by that historical version. Exclude virtual
 environments, caches, and compiled files. Keep benchmark outputs outside the
 repository.
 
-For each source root, interface, and case, run:
+Start at the Zayar repository root with the environment selected in the
+[root instructions](../README.md#installation). The following commands export
+only top-level Python sources from both historical snapshots using
+Git. Each interface runs in its own process. Results and timings go into a new
+temporary directory.
 
 ```powershell
-& $circuitPython -B tests/benchmark_qiskit.py --source-root '<source root>' --implementation monolithic --case example --theta-bits 3 --phase-bits 4 --repeats 5 --output '<external output directory>/result.json'
+$results = Join-Path ([IO.Path]::GetTempPath()) ('pmr-bench-' + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $results | Out-Null
+$commits = @{
+    original = '9b091ffdd2f4daec9b39bfe5fc1dc1b7c3f5d667'
+    reviewed = '5861da95908184160fa5296a3914d667d204be26'
+}
+foreach ($version in $commits.Keys) {
+    $zip = Join-Path $results "$version.zip"
+    git archive --format=zip --output=$zip $commits[$version] -- ':(glob)code/*.py' ':(glob)Block Encoding Circuit/*.py'
+    if ($LASTEXITCODE) { throw "Could not export $version sources" }
+    Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $results $version)
+}
+foreach ($version in 'original','reviewed','final') {
+    $src = if ($version -eq 'final') { (Get-Location).Path } else { Join-Path $results $version }
+    foreach ($api in 'monolithic','modular') {
+        foreach ($case in 'example','two_qubit') {
+            $out = Join-Path $results "$version-$api-$case.json"
+            & $python -B -X utf8 tests/benchmark_qiskit.py --source-root $src --implementation $api --case $case --theta-bits 3 --phase-bits 4 --repeats 5 --output $out | Out-Null
+            if ($LASTEXITCODE) { throw "Benchmark failed for $version/$api/$case" }
+        }
+    }
+}
+Write-Output $results
 ```
-
-Repeat with `modular` and `two_qubit` for all four combinations. The same driver
-supplies identical explicit coefficients, bounds, shifts, precisions, and
-transpiler settings to both versions. It rejects configurations above 13 total
-qubits before circuit construction. The tables above record the historical
-measurements; timings will vary on another machine.
 
 ## G. Remaining limitations and next work
 
-The next practical verification task is to run the same suite in a
-requirements-compliant Qiskit environment. No dependency installation is part
-of this checkpoint. Subsequent optimization should target measured
+The November 18 checkpoint above completes the requirements-compliant run.
+A subsequent synthesis study could target measured
 multi-controlled synthesis costs, using full-space equivalence checks and a
 specified hardware basis/coupling map.
 
@@ -352,11 +483,12 @@ with system size. Default precision can be constructed but was not densely
 simulated. `max_qubits` is caller-adjustable, so increasing it still requires
 memory judgment; the default is 16. No hardware, noise, or Aer result is claimed.
 
-Float64 limits remain separate from fixed-point width. At 52 theta bits, zero
-can round one code below its ideal endpoint and decode to a magnitude about
+In the earlier integration, float64 rounding at 52 theta bits meant that zero
+could round one code below its ideal endpoint and decode to a magnitude about
 `2.83e-16`. Even lower-precision evaluation of `cos(pi/2)` is not bitwise zero.
-The wrapper prevents catastrophic field spill but does not promise all 52 bits
-of useful numerical precision. No new numerical backend or sparse pruning
+The endpoint fix in the November 18 publication section corrects the code.
+Interior angles still use floating-point arithmetic, which limits the number
+of useful bits near the endpoints. No new numerical backend or sparse pruning
 change was introduced.
 
 The integration baseline already contains tracked `.venv` files. This circuit
@@ -375,7 +507,8 @@ construction and his two interfaces, connects them to the validated PMR core,
 fixes the omission of tiny nonzero rotations, and cancels repeated control X
 gates. Independent matrix checks separate quantization error from circuit
 error, and complete small-unitary comparisons check unused states as well as
-the encoded block. Logical gate counts improve on both examples; decomposed
-two-qubit counts do not improve. The result is a tested small-system research
+the encoded block. In that earlier comparison, logical gate counts improved
+on both examples. Decomposed
+two-qubit counts increased. The result was a tested small-system research
 implementation with explicit precision and environment limitations, not yet a
 scalable or hardware-validated block encoder.
