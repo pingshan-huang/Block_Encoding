@@ -201,6 +201,40 @@ class PrimitiveUnitaryTests(unittest.TestCase):
         append_prep(circuit, move, model, inverse=True)
         np.testing.assert_allclose(Operator(circuit).data, np.eye(4), atol=1e-12, rtol=0)
 
+    def test_multi_target_lookup_uses_one_predicate_for_arbitrary_workspace(self) -> None:
+        """One matching row/source pair toggles three bits, whatever the pivot's input."""
+        workspace = QuantumRegister(4, "b")
+        move, system = QuantumRegister(1, "move"), QuantumRegister(1, "system")
+        circuit = QuantumCircuit(workspace, move, system)
+        word = 0b1101
+        table = SimpleNamespace(
+            model=SimpleNamespace(move_qubits=1, n_qubits=1, move_count=2, system_dim=2),
+            workspace_bits=4,
+            lookup_word=lambda row, x: word if (row, x) == (0, 1) else 0,
+        )
+        append_r(circuit, workspace, move, system, table)
+        self.assertEqual(sum(len(op.qubits) > 2 for op in circuit.data), 1)
+        expected = np.zeros((64, 64), dtype=complex)
+        for source in range(64):
+            address = source >> 4
+            expected[source ^ word if address == 2 else source, source] = 1
+        np.testing.assert_allclose(Operator(circuit).data, expected, atol=1e-12, rtol=0)
+
+    def test_single_control_move_keeps_direct_cx_gates(self) -> None:
+        """A three-bit XOR with one control costs three CXs and needs no workspace."""
+        model = PMRModel.from_coefficients(
+            3, (0, 7), [[0] * 8, [1] * 8], bounds=[0, 1], shift=0,
+        )
+        move, system = QuantumRegister(1, "move"), QuantumRegister(3, "system")
+        circuit = QuantumCircuit(move, system)
+        append_move(circuit, move, system, model)
+        self.assertEqual(circuit.size(), 3)
+        self.assertEqual(circuit.count_ops().get("cx"), 3)
+        expected = np.zeros((16, 16), dtype=complex)
+        for source in range(16):
+            expected[source ^ 14 if source & 1 else source, source] = 1
+        np.testing.assert_allclose(Operator(circuit).data, expected, atol=1e-12, rtol=0)
+
     def test_r_is_the_expected_xor_permutation_for_every_workspace_input(self) -> None:
         """The lookup must XOR into arbitrary workspace and leave padded move rows alone."""
         model, _ = two_qubit_fixture()

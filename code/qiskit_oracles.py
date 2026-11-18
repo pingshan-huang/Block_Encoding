@@ -160,6 +160,31 @@ def _append_controlled_gate(
     circuit.append(operation, [*controls, *targets])
 
 
+def _append_controlled_xor(
+    circuit: QuantumCircuit, controls: Sequence[Qubit], register: Sequence[Qubit], mask: int,
+) -> None:
+    """Toggle the selected bits together when all controls are one.
+
+    For multiple controls, accumulate the predicate on one selected bit.
+    The two CXs on each other bit cancel its dependence on the pivot's
+    initial value, leaving only the predicate. No clean ancilla is needed.
+    With one control, direct CXs already implement the mask.
+    """
+    targets = [qubit for bit, qubit in enumerate(register) if mask & (1 << bit)]
+    if not targets:
+        return
+    if len(controls) < 2:
+        for target in targets:
+            _append_controlled_gate(circuit, XGate(), controls, [target])
+        return
+    pivot, *others = targets
+    for target in others:
+        circuit.cx(pivot, target)
+    _append_controlled_gate(circuit, XGate(), controls, [pivot])
+    for target in others:
+        circuit.cx(pivot, target)
+
+
 def append_prep(
     circuit: QuantumCircuit, move: QuantumRegister, model: PMRModel, *, inverse: bool = False
 ) -> None:
@@ -199,10 +224,7 @@ def append_r(
             if word != 0:
                 words[row | (x << len(move))] = word
     for pattern in _pattern_walk(circuit, controls, list(words)):
-        word = words[pattern]
-        for bit, qubit in enumerate(workspace):
-            if (word >> bit) & 1:
-                _append_controlled_gate(circuit, XGate(), controls, [qubit])
+        _append_controlled_xor(circuit, controls, workspace, words[pattern])
 
 
 def append_flag_rotation(
@@ -243,9 +265,7 @@ def append_move(
     _check_registers(circuit, (move, model.move_qubits), (system, model.n_qubits))
     masks = {row: mask for row, mask in enumerate(model.masks) if mask != 0}
     for row in _pattern_walk(circuit, list(move), list(masks)):
-        for bit, qubit in enumerate(system):
-            if (masks[row] >> bit) & 1:
-                _append_controlled_gate(circuit, XGate(), list(move), [qubit])
+        _append_controlled_xor(circuit, list(move), system, masks[row])
 
 
 def extract_encoded_block(
