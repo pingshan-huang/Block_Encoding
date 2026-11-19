@@ -1,110 +1,99 @@
 # Grouped PMR block encoding
 
-This research implementation constructs a quantum circuit whose all-zero-ancilla block approximates a centered, normalized Hamiltonian. PMR stands for **permutation matrix representation**. 
+## Overview
 
-The construction follows Fig. 5 in the research manuscript *Permutation matrix representation for quantum singular value transformation: grouped block encodings and direct matrix functions*. For the integration history and original resource measurements, see the [circuit review](doc/qiskit_review.md).
+A Hamiltonian can connect `00` to `10` and `01` to `11` by flipping the same bit. The two transitions can have different complex amplitudes. In the **permutation matrix representation (PMR)** we use here, we group transitions by which bits flip and keep a coefficient for each starting state.
 
-## Mathematical formulation
-
-For an $n$-qubit system, $x$ labels a computational basis state, $\mu$ is a distinct $n$-bit mask, and $\oplus$ is bitwise XOR. The source coefficient $c_\mu(x)$ contributes to matrix row $x\oplus\mu$ and column $x$:
+We build and test a Qiskit circuit that encodes a shifted, scaled Hamiltonian. This is one building block for quantum singular value transformation (QSVT). Our circuit follows Fig. 5 of *Permutation matrix representation for quantum singular value transformation: grouped block encodings and direct matrix functions*.
 
 $$
-H=\sum_{\mu,x} c_\mu(x)\,|x\oplus\mu\rangle\langle x|.
+(\langle 0^a|\otimes I)\,U\,(|0^a\rangle\otimes I) \approx \frac{H-sI}{\alpha}.
 $$
 
-Include the zero mask for the diagonal. The factory checks $|c_\mu(x\oplus\mu)-\overline{c_\mu(x)}|$ against a finite absolute tolerance (default $10^{-12}$, relative tolerance zero). Accepted residuals are retained. Subtract a real energy shift $s$ from the diagonal row to obtain centered coefficients $\tilde c_\mu(x)$. By default $s$ is the midpoint of the real diagonal range. Each nonnegative bound $b_\mu$ covers the largest centered magnitude in its row. Automatic bounds round up as needed for the stored floats. Supplied bounds must already cover the row.
+The left side picks out the part of our circuit $U$ where all $a$ helper qubits start and end in zero. On the right, we subtract an energy shift $s$ from the diagonal of the Hamiltonian $H$, then divide by a positive scale $\alpha$. $I$ is the system identity.
 
-$$
-\alpha=\sum_\mu b_\mu>0,\qquad H_{\rm target}=\frac{H-sI}{\alpha},\qquad
-(\langle0^a|\otimes I)U(|0^a\rangle\otimes I)\approx H_{\rm target}.
-$$
+## How it works
 
-Here $I$ is the system identity, $U$ is the complete circuit unitary, and $a$ counts the flag, lookup workspace, and move qubits. The tensor notation projects every ancillary qubit onto zero. The extractor uses their actual Qiskit positions. The approximation comes from storing angles and phases on finite grids.
+1. **Prepare the coefficients.** An XOR mask records which bits each move flips. The zero mask holds the diagonal. We check Hermiticity within tolerance, center the diagonal, and find or verify a bound on each row’s coefficient magnitudes. These bounds add up to $\alpha$.
+2. **Build the circuit.** PREP puts the moves in superposition with weights set by their bounds. VALUE divides each centered coefficient by its row bound. For a zero-bound row, all coefficients must be zero and VALUE returns zero directly. Lowercase `r` loads the corresponding angle and phase into a workspace. Uppercase `R` uses them to rotate a flag qubit. We undo `r` to clear the workspace, apply MOVE to flip the system bits, then undo PREP.
+3. **Check the block.** We simulate each system basis input and collect the amplitudes where all helper qubits return to zero. Those amplitudes give one column at a time of the block we compare with $(H-sI)/\alpha$.
 
-## Architecture and repository structure
-
-| Stage | Action |
-| --- | --- |
-| PREP | Prepare move-row amplitudes $\sqrt{b_\mu/\alpha}$, padding unused row labels with zero amplitude. |
-| VALUE | Compute $v_\mu(x)=\tilde c_\mu(x)/b_\mu$ classically to synthesize the circuit. A zero bound requires an exactly zero row and returns zero VALUE. A zero row with a positive bound still contributes to $\alpha$. |
-| Lowercase $r$ | XOR the packed angle and phase word for the move row and source into the workspace. |
-| Uppercase $R$ | Rotate the flag by the decoded $\theta$ and apply the decoded phase $\phi$ on flag zero. Its success amplitude is $e^{i\phi}\cos(\theta/2)$, approximating VALUE. |
-| $r^\dagger$ | Repeat the XOR lookup while the source is still available. This clears the initially zero workspace. |
-| MOVE | Send the system state to $x\oplus\mu$ using the mask stored for that row. |
-| $\mathrm{PREP}^\dagger$ | Undo move preparation. Projection onto zero contributes the second square root, giving each encoded coefficient weight $b_\mu/\alpha$. |
+## Project structure
 
 ```text
 code/
-  pmr_model.py, value.py                         shared validation, normalization, VALUE
-  main.py, state.py, prep.py, r_block.py,        NumPy sparse-state reference
-  rotation_codec.py, flag_rotation.py, move.py
-  qiskit_fig5.py, qiskit_oracles.py              function interface and shared circuit primitives
-  requirements.txt, requirements-qiskit.txt, test.py
+  pmr_model.py, value.py            Shared PMR validation and normalization
+  main.py                           NumPy sparse simulator
+  qiskit_fig5.py, qiskit_oracles.py  Function-based Qiskit circuit and shared gates
 Block Encoding Circuit/
-  main.py, inspect_oracle.py, test.py            modular builder, oracle inspector, original tests
-  *_oracle.py, angle_phase_codec.py, model.py,   individual oracle interfaces and core adapters
-  _shared_core.py, circuit_utils.py, requirements.txt
-tests/
-  test_pmr_{core,validation,ownership}.py       mathematical regressions
-  test_qiskit_{circuit,modular}.py               primitive, block and integration checks
-  benchmark_qiskit.py                            independently specified fixtures and resource counts
-doc/
-  README.md, qiskit_review.md                    sparse reference notes and circuit review
+  main.py, inspect_oracle.py        Modular Qiskit circuit and oracle inspector
+tests/                              Regression tests and benchmark_qiskit.py
+doc/                                Sparse simulator notes and circuit review
 ```
 
-Use the function interface to build the whole circuit in one call. The modular interface exposes the same circuit as individually inspectable oracles. Both use the shared PMR model and Qiskit primitives. The NumPy reference instead evolves a dictionary of amplitudes keyed by (flag, workspace word, move row, system state).
+The NumPy simulator tracks amplitudes directly. The two Qiskit interfaces build the same circuit. Our teammate contributed both interfaces on the [`Antonio` branch](https://github.com/pingshan-huang/Block_Encoding/tree/9b091ffdd2f4daec9b39bfe5fc1dc1b7c3f5d667). Work on `Zayar` strengthened the existing NumPy core and connected both circuits to it. [Mathematical-core changes](https://github.com/pingshan-huang/Block_Encoding/commit/a23775993f9ddf7af7a7ca0239bb7fc8fe44ddbc) · [Circuit integration](https://github.com/pingshan-huang/Block_Encoding/commit/5861da95908184160fa5296a3914d667d204be26)
 
-## Installation
+<a name="installation"></a>
 
-Run the following from the repository root in PowerShell with CPython 3.14 available. Use a fresh environment outside the checkout. The core and sparse reference require `numpy>=1.26,<2.5`. The optional Qiskit requirements include that same constraint and add `qiskit>=2.2,<3`.
+## Installation and usage
+
+These PowerShell commands use the `Zayar` checkpoint. Start with Python 3.14 available as `python`. We tested on Windows with Python 3.14.7 and the package versions below.
 
 ```powershell
-$venv = Join-Path ([IO.Path]::GetTempPath()) ('pmr-env-' + [guid]::NewGuid())
-python3.14 -m venv $venv
+git clone --branch Zayar https://github.com/pingshan-huang/Block_Encoding.git
+cd Block_Encoding
+$venv = Join-Path $env:TEMP ('pmr-env-' + [guid]::NewGuid())
+python -m venv $venv
 $python = Join-Path $venv 'Scripts/python.exe'
-& $python -m pip install -r code/requirements-qiskit.txt
+& $python -m pip install -r code/requirements-qiskit.txt numpy==2.4.6 qiskit==2.6.2 scipy==1.18.1
 & $python -m pip check
 ```
 
-For a NumPy-only installation, use `code/requirements.txt` in the install command. The November 18 checkpoint used Windows x64, Python 3.14.7, NumPy 2.4.6 and Qiskit 2.6.2. To request those two package versions explicitly, append `numpy==2.4.6 qiskit==2.6.2` to the Qiskit install command. Keep the same PowerShell session for the commands below.
-
-## Run and verify
+For just the NumPy reference, install `-r code/requirements.txt` instead. Run the examples from the repository root in the same PowerShell session.
 
 ```powershell
+# Start with the sparse reference, then simulate the same Hamiltonian in Qiskit.
 & $python -B -X utf8 code/main.py
-& $python -B -X utf8 code/qiskit_fig5.py
-& $python -B -X utf8 code/qiskit_fig5.py --theta-bits 1 --phase-bits 2 --draw
 & $python -B -X utf8 code/qiskit_fig5.py --theta-bits 3 --phase-bits 4 --simulate
 & $python -B -X utf8 'Block Encoding Circuit/main.py' --theta-bits 3 --phase-bits 4 --simulate
-& $python -B -X utf8 'Block Encoding Circuit/inspect_oracle.py' all --theta-bits 1 --phase-bits 2
+
+# Draw a small circuit or inspect its reversible lookup on its own.
+& $python -B -X utf8 code/qiskit_fig5.py --theta-bits 1 --phase-bits 2 --draw
+& $python -B -X utf8 'Block Encoding Circuit/inspect_oracle.py' r --theta-bits 1 --phase-bits 2
 ```
 
-The inspector also accepts `value`, `prep`, `prep-dagger`, `r`, `R`, `r-dagger`, or `move`. Run the five suites explicitly because two standalone suites both use the filename `test.py`.
+Run all tests with these three commands. The last two pick up suites that live beside their implementations.
 
 ```powershell
-& $python -B -m unittest discover -s tests -p 'test_pmr_*.py'
+& $python -B -m unittest discover -s tests -p 'test_*.py'
 & $python -B -m unittest discover -s code -p test.py
 & $python -B -m unittest discover -s 'Block Encoding Circuit' -p test.py
-& $python -B -m unittest discover -s tests -p test_qiskit_circuit.py
-& $python -B -m unittest discover -s tests -p test_qiskit_modular.py
 ```
 
-For one bounded benchmark, run the following. For the complete three-version comparison in an unchanged checkout, use the [twelve-run PowerShell recipe](doc/qiskit_review.md#reproducing-the-comparison).
+## Current results
 
-```powershell
-$out = Join-Path ([IO.Path]::GetTempPath()) ('pmr-example-' + [guid]::NewGuid() + '.json')
-& $python -B -X utf8 tests/benchmark_qiskit.py --source-root . --implementation monolithic --case example --theta-bits 3 --phase-bits 4 --repeats 5 --output $out
-```
+<a name="one-system-qubit-example"></a>
 
-## One-system-qubit example
+All **104 tests passed**. In our one-system-qubit example, both Qiskit interfaces gave a spectral-norm error of **0.04725935** against the ideal target at 3 angle bits and 4 phase bits. That includes the error from rounding. To check the circuit itself, we independently built the matrix those rounded values should give. The error against that matrix was **4.49 × 10⁻¹⁵**.
 
-The example uses $H=\left(\begin{smallmatrix}1.5&0.3-0.4i\\0.3+0.4i&-0.5\end{smallmatrix}\right)$, masks 0 and 1, $s=0.5$ and $\alpha=1.5$. The represented bounds are 1 and 0.5000000000000001. The second covers the represented real and imaginary components conservatively.
+<details>
+<summary>One-qubit example in numbers</summary>
 
-All matrices below have diagonal $(2/3,-2/3)$ and lower-left entry $z$, with upper-right entry $\bar z$, to the displayed precision. The ideal target has $z=0.2+0.2666666667i$. The independently quantized references round $2\arccos|v|$ and $\arg(v)$ for each entry and then assemble the weighted XOR terms.
+The input is `H = [[1.5, 0.3−0.4i], [0.3+0.4i, −0.5]]`, with shift 0.5 and scale 1.5. The target diagonal is `(2/3, −2/3)`. Its lower-left entry is about `0.2+0.26666667i`, and the upper-right entry is its complex conjugate. With 3+4 bits, the lower-left phase rounds to π/4 and the entry becomes `0.23570226+0.23570226i`. The separate NumPy sparse run at 12+16 bits gave `0.20000102+0.26666590i`, with an ideal-target error of 1.27724 × 10⁻⁶.
 
-| Implementation | Theta + phase bits | Simulated $z$ | Spectral error to ideal | Spectral error to independently quantized target |
-| --- | ---: | --- | ---: | ---: |
-| NumPy sparse | 12 + 16 | 0.20000102 + 0.26666590i | 1.27724e-6 | 2.94e-16 |
-| Qiskit, both interfaces | 3 + 4 | 0.23570226 + 0.23570226i | 0.04725935 | 4.49e-15 |
+</details>
 
-At 3+4 bits the conjugate off-diagonal phases round to $\pm\pi/4$. The independently quantized lower-left entry is $e^{i\pi/4}/3$ to floating-point precision. The two errors measure different things: the first includes angle rounding, while the second tests the circuit against those rounded angles. Extraction retains the raw zero-ancilla amplitudes and their phases.
+Sharing controls across target bits added a few logical gates but reduced CX counts and depth after transpilation. Each arrow compares the previously reviewed circuit with our current version. We compiled both with Qiskit 2.6.2 without hardware routing.
+
+| System qubits | Transpiled CX gates | Transpiled depth |
+| --- | ---: | ---: |
+| 1 | 571 → 555 | 571 → 533 |
+| 2 | 2,110 → 1,902 | 2,706 → 2,233 |
+
+The circuit review includes the original implementation, compiler settings and commands to reproduce all three versions. [Benchmark results and reproduction steps](doc/qiskit_review.md#reproducing-the-comparison)
+
+## Current limitations and future work
+
+The lookup stores one coefficient for every move and system basis state. For $M$ moves on $n$ system qubits, that means $M\times 2^n$ entries. At default precision, the one-system-qubit example needs 31 total qubits, or 32 GiB for one dense statevector. The sparse reference uses less memory on this example and may prune amplitudes of magnitude 10⁻¹⁵ or smaller.
+
+Our verification so far uses small simulations. We’d like to compile for a specific device and see whether the CX savings survive routing between connected qubits. We’d also like to try other reversible lookups, such as quantum read-only memory (QROM) or computing structured coefficients directly. We haven’t run these circuits on hardware.
