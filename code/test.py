@@ -26,6 +26,17 @@ class CircuitTests(unittest.TestCase):
         identity = np.eye(matrix.shape[0], dtype=np.complex128)
         self.assertTrue(np.allclose(matrix.conj().T @ matrix, identity, atol=atol))
 
+    def test_zero_magnitude_uses_last_theta_code_without_touching_phase(self) -> None:
+        """At wide precision zero must survive packing as a half-turn on the flag."""
+        for theta_bits in (12, 52, 54, 63):
+            with self.subTest(theta_bits=theta_bits):
+                codec = AnglePhaseCodec(theta_bits=theta_bits, phase_bits=1)
+                word = codec.encode_value(0j)
+                self.assertEqual(codec.unpack(word), ((1 << theta_bits) - 1, 0))
+                rotation = codec.decode_word(word)
+                self.assertEqual(rotation.theta, np.pi)
+                self.assertLess(abs(rotation.normalized_value), 1e-15)
+
     def test_prep(self) -> None:
         prep = PrepBlock(self.model)
         self.assert_unitary(prep.unitary())
