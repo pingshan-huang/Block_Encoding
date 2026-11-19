@@ -1,6 +1,6 @@
 # Grouped PMR block encoding
 
-This research implementation constructs a quantum circuit whose all-zero-ancilla block approximates a centered, normalized Hamiltonian. PMR stands for **permutation matrix representation**. In the grouped qubit construction, each distinct bit flip carries a complex amplitude that can depend on the input basis state. Such a block can supply the Hamiltonian query in a quantum singular value transformation (QSVT) algorithm. This repository implements and checks the query itself on small systems.
+This research implementation constructs a quantum circuit whose all-zero-ancilla block approximates a centered, normalized Hamiltonian. PMR stands for **permutation matrix representation**. 
 
 The construction follows Fig. 5 in the research manuscript *Permutation matrix representation for quantum singular value transformation: grouped block encodings and direct matrix functions*. For the integration history and original resource measurements, see the [circuit review](doc/qiskit_review.md).
 
@@ -108,15 +108,3 @@ All matrices below have diagonal $(2/3,-2/3)$ and lower-left entry $z$, with upp
 | Qiskit, both interfaces | 3 + 4 | 0.23570226 + 0.23570226i | 0.04725935 | 4.49e-15 |
 
 At 3+4 bits the conjugate off-diagonal phases round to $\pm\pi/4$. The independently quantized lower-left entry is $e^{i\pi/4}/3$ to floating-point precision. The two errors measure different things: the first includes angle rounding, while the second tests the circuit against those rounded angles. Extraction retains the raw zero-ancilla amplitudes and their phases.
-
-## Current limitations
-
-- For $M$ move rows and $n$ system qubits the classical table has $M2^n$ input coefficients. Reversible table loading and multi-controlled rotation synthesis remain costly.
-- The bounded Qiskit example uses 10 qubits, including nine ancillas and seven workspace bits. With default 12+16 precision it uses 31 qubits. One dense complex128 statevector alone would need 32 GiB. The extractor's default guard is 16 qubits, with a separate 64 MiB output-block limit.
-- In the sparse reference, amplitudes at or below $10^{-15}$ can be pruned. The shared codec represents the half-turn endpoint with an exact integer code. Its interior angle calculations still use floating point. The Qiskit codec restricts each field to 1–52 bits and the packed word to 64 bits. Float arithmetic limits useful precision near the endpoints.
-- With Qiskit 2.6.2, sharing a control across several XOR targets changes logical gates from 46 to 50 and 135 to 154 versus the previously reviewed circuits. The cheaper decomposition reduces CX counts from 571 to 555 and from 2,110 to 1,902. The original circuits used 569 and 2,078 CXs. These measurements use two ideal, unrouted fixtures. Hardware execution and larger-scale performance remain open.
-- The checkpoint establishes compatibility for the tested Windows environment. Other platforms and the full declared version ranges have not been surveyed.
-
-## Contributors and provenance
-
-The earlier NumPy implementation and sparse reference are documented in the repository history. The original teammate contribution supplies the function-based and modular Qiskit circuits on the [`Antonio` branch snapshot](https://github.com/pingshan-huang/Block_Encoding/tree/9b091ffdd2f4daec9b39bfe5fc1dc1b7c3f5d667). Work on `Zayar` strengthened normalization, numerical Hermiticity and array ownership, integrated both circuits, and added independent verification and control synthesis improvements. The [mathematical-core commit](https://github.com/pingshan-huang/Block_Encoding/commit/a23775993f9ddf7af7a7ca0239bb7fc8fe44ddbc) and [integration commit](https://github.com/pingshan-huang/Block_Encoding/commit/5861da95908184160fa5296a3914d667d204be26) record the attribution.
