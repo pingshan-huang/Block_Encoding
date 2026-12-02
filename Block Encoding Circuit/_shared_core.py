@@ -16,8 +16,8 @@ CODE_DIRECTORY = Path(__file__).resolve().parents[1] / "code"
 if str(CODE_DIRECTORY) not in sys.path:
     sys.path.append(str(CODE_DIRECTORY))
 
-from pmr_model import PMRModel, next_power_of_two
+from pmr_model import PMRModel, example_model, next_power_of_two
 from value import ValueOracle as CoreValueOracle
 
 
-__all__ = ["PMRModel", "next_power_of_two", "CoreValueOracle"]
+__all__ = ["PMRModel", "example_model", "next_power_of_two", "CoreValueOracle"]

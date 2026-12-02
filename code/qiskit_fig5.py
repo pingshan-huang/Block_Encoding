@@ -24,8 +24,7 @@ except ModuleNotFoundError as exc:  # Give a useful message when Qiskit is absen
         "Qiskit is required for qiskit_fig5.py. Install code/requirements-qiskit.txt."
     ) from exc
 
-from main import example_model
-from pmr_model import PMRModel
+from pmr_model import PMRModel, example_model
 from qiskit_oracles import (
     QiskitAnglePhaseCodec as AnglePhaseCodec,
     QiskitRTable as RBlock,
@@ -56,26 +55,12 @@ def build_qiskit_fig5_circuit(
     phase_bits: int = 16,
     barriers: bool = True,
 ) -> QiskitFig5Build:
-    """Build PREP -> r -> R -> r dagger -> MOVE -> PREP dagger.
+    """Build the circuit and return its codec, lookup table and named registers.
 
-    Parameters
-    ----------
-    model : PMRModel
-        A model from the shared validated mathematical core. Bounds and shift
-        determine the target (H - shift*I)/alpha, including zero-weight rows.
-    theta_bits, phase_bits : int
-        Fixed-point field widths, each 1--52 with a total no greater than 64.
-        Circuit construction does not allocate a full unitary or statevector.
-    barriers : bool
-        Add visual boundaries between the six logical stages.
-
-    Returns
-    -------
-    QiskitFig5Build
-        The circuit, named registers, codec, and classical lookup data. Qubit
-        order is flag, workspace, move, system (least-significant first).
-        R encodes quantized VALUE; a general finite-precision block need not
-        be exactly Hermitian even when the input Hamiltonian is Hermitian.
+    Registers are flag, workspace, move and system, least significant first.
+    Each angle field needs 1–52 bits, with at most 64 bits combined. Turn
+    barriers off for resource counts. The finite-grid block approximates
+    (H - shift*I)/alpha and need not preserve exact Hermiticity.
     """
     codec = AnglePhaseCodec(theta_bits=theta_bits, phase_bits=phase_bits)
     value = ValueOracle(model)

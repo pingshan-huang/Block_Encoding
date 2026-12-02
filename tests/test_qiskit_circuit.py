@@ -301,6 +301,34 @@ class PrimitiveUnitaryTests(unittest.TestCase):
         np.testing.assert_allclose(actual, expected, atol=1e-12, rtol=0)
         np.testing.assert_allclose(actual.conj().T @ actual, np.eye(8), atol=1e-12, rtol=0)
 
+    def test_adjacent_phases_share_flag_flips(self) -> None:
+        """Share flips across phase-only words and restore the flag basis before Ry."""
+        flag, workspace = QuantumRegister(1, "flag"), QuantumRegister(4, "b")
+        circuit = QuantumCircuit(flag, workspace)
+        angles = {
+            4: (0, np.pi / 2),
+            12: (0, -np.pi / 2),
+            9: (np.pi / 3, -np.pi),
+            8: (0, -np.pi),
+        }
+        table = SimpleNamespace(
+            workspace_bits=4, codec=QiskitAnglePhaseCodec(2, 2),
+            active_words=lambda: set(angles),
+        )
+        append_flag_rotation(circuit, flag, workspace, table)
+
+        expected = np.eye(32, dtype=complex)
+        for word, (theta, phase) in angles.items():
+            c, s = np.cos(theta / 2), np.sin(theta / 2)
+            block = slice(2 * word, 2 * word + 2)
+            phase_factor = np.exp(1j * phase)
+            expected[block, block] = [[phase_factor * c, -phase_factor * s], [s, c]]
+        np.testing.assert_allclose(Operator(circuit).data, expected, atol=1e-12, rtol=0)
+        flag_flips = sum(
+            inst.operation.name == "x" and inst.qubits == (flag[0],) for inst in circuit.data
+        )
+        self.assertEqual(flag_flips, 4)
+
     def test_tiny_nonzero_phase_is_not_discarded(self) -> None:
         """A decoded phase below np.isclose's threshold still changes the success amplitude."""
         phase = 2 * np.pi / 2**30

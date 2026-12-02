@@ -24,11 +24,7 @@ class PrepOracle:
 
     def target_state(self) -> np.ndarray:
         """Return the padded move state as a new array."""
-        amplitudes = np.zeros(self.model.move_dim, dtype=np.complex128)
-        amplitudes[: self.model.move_count] = np.sqrt(
-            self.model.bounds / self.model.alpha
-        )
-        return amplitudes
+        return self.model.preparation_amplitudes()
 
     def append(
         self,

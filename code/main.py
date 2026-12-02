@@ -8,7 +8,7 @@ import numpy as np
 
 from flag_rotation import FlagRotationBlock
 from move import MoveBlock
-from pmr_model import PMRModel
+from pmr_model import PMRModel, example_model
 from prep import PrepBlock
 from r_block import RBlock
 from rotation_codec import AnglePhaseCodec
@@ -75,22 +75,6 @@ def build_fig5_circuit(
         r=r,
         flag_rotation=flag_rotation,
         move=move,
-    )
-
-
-def example_model() -> PMRModel:
-    """Return the one-qubit complex example used throughout the project."""
-    coefficients = np.asarray(
-        [
-            [1.5, -0.5],
-            [0.3 + 0.4j, 0.3 - 0.4j],
-        ],
-        dtype=np.complex128,
-    )
-    return PMRModel.from_coefficients(
-        n_qubits=1,
-        masks=(0b0, 0b1),
-        coefficients=coefficients,
     )
 
 

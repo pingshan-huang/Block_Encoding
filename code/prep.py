@@ -15,24 +15,25 @@ class PrepBlock:
         self.model = model
 
     def target_state(self) -> np.ndarray:
-        state = np.zeros(self.model.move_dim, dtype=np.complex128)
-        state[: self.model.move_count] = np.sqrt(self.model.bounds / self.model.alpha)
-        return state
+        return self.model.preparation_amplitudes()
 
     def unitary(self) -> np.ndarray:
         """Return a Householder unitary whose first column is the PREP state."""
         target = self.target_state()
-        initial = np.zeros_like(target)
-        initial[0] = 1.0
+        unitary = np.eye(self.model.move_dim, dtype=np.complex128)
+        tail_norm = np.hypot.reduce(np.abs(target[1:]))
+        if tail_norm == 0:
+            return unitary
 
-        if np.allclose(target, initial):
-            return np.eye(self.model.move_dim, dtype=np.complex128)
-
-        direction = initial - target
+        # The Householder direction is |0> - target. Dividing it by tail_norm
+        # gives this first entry without subtracting two nearly equal numbers:
+        # (1 - target[0]) / tail_norm = tail_norm / (1 + target[0]).
+        direction = -target
+        direction[1:] /= tail_norm
+        direction[0] = tail_norm / (1.0 + target[0])
         direction /= np.linalg.norm(direction)
-        return np.eye(self.model.move_dim) - 2.0 * np.outer(
-            direction, np.conjugate(direction)
-        )
+        unitary -= 2.0 * np.outer(direction, direction.conj())
+        return unitary
 
     def inverse(self) -> np.ndarray:
         return np.conjugate(self.unitary().T)
