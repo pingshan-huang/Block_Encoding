@@ -13,7 +13,7 @@ from qiskit import QuantumCircuit, QuantumRegister
 
 from angle_phase_codec import AnglePhaseCodec
 from flag_rotation_oracle import FlagRotationOracle
-from main import example_model
+from model import example_model
 from move_oracle import MoveOracle
 from prep_oracle import PrepOracle
 from r_oracle import LowercaseROracle
@@ -41,8 +41,6 @@ def build_oracle_circuit(
     """Build a standalone circuit containing only the requested oracle."""
     model = example_model()
     codec = AnglePhaseCodec(theta_bits=theta_bits, phase_bits=phase_bits)
-    value = ValueOracle(model)
-    r_oracle = LowercaseROracle(value, codec)
 
     if name == "value":
         return None
@@ -53,6 +51,17 @@ def build_oracle_circuit(
         PrepOracle(model).append(circuit, move, inverse=name == "prep-dagger")
         return circuit
 
+    if name == "move":
+        move = QuantumRegister(model.move_qubits, "move")
+        system = QuantumRegister(model.n_qubits, "system")
+        circuit = QuantumCircuit(move, system, name="MOVE")
+        MoveOracle(model).append(circuit, move, system)
+        return circuit
+
+    if name not in {"r", "r-dagger", "R"}:
+        raise ValueError(f"unknown oracle: {name}")
+
+    r_oracle = LowercaseROracle(ValueOracle(model), codec)
     if name in {"r", "r-dagger"}:
         workspace = QuantumRegister(codec.workspace_bits, "b")
         move = QuantumRegister(model.move_qubits, "move")
@@ -64,21 +73,11 @@ def build_oracle_circuit(
             r_oracle.append_inverse(circuit, workspace, move, system)
         return circuit
 
-    if name == "R":
-        flag = QuantumRegister(1, "flag")
-        workspace = QuantumRegister(codec.workspace_bits, "b")
-        circuit = QuantumCircuit(flag, workspace, name="R")
-        FlagRotationOracle(r_oracle).append(circuit, flag, workspace)
-        return circuit
-
-    if name == "move":
-        move = QuantumRegister(model.move_qubits, "move")
-        system = QuantumRegister(model.n_qubits, "system")
-        circuit = QuantumCircuit(move, system, name="MOVE")
-        MoveOracle(model).append(circuit, move, system)
-        return circuit
-
-    raise ValueError(f"unknown oracle: {name}")
+    flag = QuantumRegister(1, "flag")
+    workspace = QuantumRegister(codec.workspace_bits, "b")
+    circuit = QuantumCircuit(flag, workspace, name="R")
+    FlagRotationOracle(r_oracle).append(circuit, flag, workspace)
+    return circuit
 
 
 def print_value_oracle() -> None:

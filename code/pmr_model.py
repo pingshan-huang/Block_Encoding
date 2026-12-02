@@ -44,20 +44,17 @@ def _validate_hermiticity(
     coefficients: np.ndarray, masks: tuple[int, ...], *, atol: float
 ) -> None:
     """Check each conjugate pair with absolute tolerance only (rtol=0)."""
-    for row, mask in enumerate(masks):
-        for x in range(coefficients.shape[1]):
-            lhs = coefficients[row, x ^ mask]
-            rhs = np.conjugate(coefficients[row, x])
-            # If the residual overflows, no finite tolerance can accept it.
-            # Report a failed Hermiticity check instead of a NumPy warning.
-            with np.errstate(over="ignore", invalid="ignore", under="ignore"):
-                residual = float(np.abs(lhs - rhs))
-            if not np.isfinite(residual) or residual > atol:
-                raise ValueError(
-                    "Hermiticity failed for "
-                    f"mask={mask}, x={x}: |c(x xor mu)-conj(c(x))|="
-                    f"{residual} exceeds atol={atol} (rtol=0)"
-                )
+    # An overflowing residual exceeds every finite tolerance.
+    with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+        for row_index, mask in enumerate(masks):
+            row = coefficients[row_index]
+            for x, value in enumerate(row):
+                residual = float(np.abs(row[x ^ mask] - np.conjugate(value)))
+                if not np.isfinite(residual) or residual > atol:
+                    raise ValueError(
+                        f"Hermiticity failed for mask={mask}, x={x}: "
+                        f"|c(x xor mu)-conj(c(x))|={residual} exceeds atol={atol} (rtol=0)"
+                    )
 
 
 def _bound_covers(value: complex, bound: float) -> bool:
@@ -114,8 +111,9 @@ def _divide_coefficients(
     result = np.zeros_like(coefficients, dtype=np.complex128)
     try:
         with np.errstate(over="raise", invalid="raise", divide="raise", under="ignore"):
-            np.divide(coefficients.real, scales, out=result.real, where=scales > 0)
-            np.divide(coefficients.imag, scales, out=result.imag, where=scales > 0)
+            active = scales > 0
+            np.divide(coefficients.real, scales, out=result.real, where=active)
+            np.divide(coefficients.imag, scales, out=result.imag, where=active)
     except FloatingPointError as exc:
         raise ValueError(f"{context}: unsupported numerical range") from exc
     _check_preserved_components(coefficients, result, context=context)
@@ -158,42 +156,15 @@ class _OwnedArray:
 
 @dataclass(frozen=True)
 class PMRModel:
-    """Store grouped XOR coefficients for a numerically Hermitian Hamiltonian.
+    """Store a numerically Hermitian Hamiltonian as source-indexed XOR moves.
 
-    ``coefficients[j, x]`` is the amplitude ``c_mu(x)`` for the move whose
-    bit mask is ``masks[j]``. Here ``x`` is the source state, so the term is
+    Row j contributes c_j(x) at [x xor masks[j], x]. The factory checks
+    conjugate pairs with absolute tolerance only and preserves their residuals.
+    Masks must be unique and include zero for the diagonal.
 
-        c_mu(x) |x xor mu><x|.
-
-    Qubit counts and masks must be Python/NumPy integers, not booleans. Include
-    the diagonal move ``mu = 0`` and use each mask only once. Duplicate masks
-    aren't supported, even if their summed Hamiltonian would be Hermitian.
-    Rows stay in input order, including rows with zero coefficients.
-
-    Hermiticity requires ``abs(c_mu(x xor mu) - conjugate(c_mu(x))) <= atol``
-    at every entry, with ``rtol=0``. For the diagonal row, this difference is
-    ``2 * abs(imag(c_0(x)))``. The finite, nonnegative scalar ``atol`` defaults
-    to 1e-12. Differences within tolerance are kept; we don't alter the input
-    to make it exactly Hermitian.
-
-    Bounds must cover the centered complex128 coefficients. A zero bound is
-    allowed only when every centered coefficient in that row is exactly zero.
-    A zero row may also have a positive bound, which still counts toward alpha.
-    Automatic bounds start at the computed maximum magnitude and round up
-    only as needed to cover the stored floats. Supplied bounds face the same
-    coverage check, but we reject insufficient ones instead of enlarging them.
-    An all-zero centered target needs explicit bounds with a positive sum.
-    The target is ``(H - shift*I) / alpha``, where ``alpha = sum(bounds)``.
-
-    VALUE and target normalization reject overflow or the loss of a nonzero
-    real/imaginary component to zero. These checks are separate from the sparse
-    simulator's pruning and fixed-point approximation.
-
-    Use ``from_coefficients`` to validate inputs. The direct initializer expects
-    tables that are already checked and consistently centered. Both keep their
-    own arrays without changing the caller's array flags. Public array fields
-    return copies, so changing their values, flags, shape, or dtype won't change
-    the model. Create a new model to change its Hamiltonian or normalization.
+    Use from_coefficients to validate and center new inputs. The direct
+    initializer expects prevalidated arrays. Both take ownership of their
+    data and return independent copies through the public array fields.
     """
 
     n_qubits: int
@@ -240,28 +211,17 @@ class PMRModel:
         shift: float | None = None,
         atol: float = 1e-12,
     ) -> "PMRModel":
-        """Build an owned model after checking its coefficients and normalization.
+        """Validate one row per mask and one column per system basis state.
 
-        Supply one row per unique mask and one column per source basis state:
-        the table shape is ``(len(masks), 2**n_qubits)``. Include mask zero for
-        the diagonal. Rows keep their supplied order, including inactive rows.
+        Shift the diagonal by the midpoint of its real range unless a shift
+        is supplied. Automatic bounds round up to cover each centered row.
+        Supplied bounds must already cover it. A zero bound requires an
+        exactly zero row, and an all-zero target needs explicit bounds with
+        a positive sum. Row order is preserved, including zero-weight moves.
 
-        With no supplied shift, use the midpoint of the smallest and largest
-        real diagonal entries. Subtract it only from the mask-zero row. This
-        removes a scalar identity term and can reduce that row's bound; the
-        encoded target is then ``(H - shift*I) / alpha`` rather than ``H / alpha``.
-
-        Bounds apply after centering. Automatic bounds start at each row's
-        largest magnitude and round upward as needed to cover the stored
-        floats. Supplied bounds must already cover the row; they aren't raised
-        to make them valid. A zero bound needs an exactly zero row. If all
-        centered rows are zero, supply explicit bounds with a positive sum.
-
-        ``atol`` controls the absolute conjugate-pair check described on the
-        class, with no relative tolerance. Passing means Hermiticity within
-        that tolerance, not an exact Hermitian projection. The returned model
-        owns copies of its arrays. Unsupported normalization ranges raise
-        ValueError instead of silently losing nonzero components.
+        Hermiticity uses a finite absolute tolerance (default 1e-12, rtol=0).
+        Normalization raises ValueError on overflow or loss of a nonzero
+        component to zero.
         """
         n_qubits = _integer(n_qubits, name="n_qubits")
         if n_qubits < 1:
@@ -402,6 +362,12 @@ class PMRModel:
             )
         return alpha
 
+    def preparation_amplitudes(self) -> np.ndarray:
+        """Return a new padded move state, with probability b_mu/alpha per row."""
+        amplitudes = np.zeros(self.move_dim, dtype=np.complex128)
+        amplitudes[:self.move_count] = np.sqrt(self._bounds / self.alpha)
+        return amplitudes
+
     def normalized_coefficients(self) -> np.ndarray:
         """Return the VALUE table ``v_mu(x) = c_tilde_mu(x) / b_mu``.
 
@@ -448,54 +414,40 @@ class PMRModel:
         return normalized
 
     def validate_hermiticity(self, *, atol: float = 1e-12) -> None:
-        """Raise ValueError if a source-indexed conjugate pair exceeds ``atol``.
+        """Check |c(x xor mask) - conj(c(x))| <= atol, including on the diagonal.
 
-        For unique XOR masks, check
-        ``abs(c_mu(x xor mu) - conjugate(c_mu(x))) <= atol`` at every entry,
-        with ``rtol=0``. For mask zero the difference is twice the imaginary
-        magnitude. ``atol`` must be a finite, nonnegative real scalar.
-
-        Returning normally means the stored coefficients pass this numerical
-        check; it doesn't make them exactly Hermitian or modify any entries.
-        This tolerance doesn't decide whether a row is zero and doesn't allow
-        a bound to be smaller than a coefficient's magnitude.
+        The tolerance is absolute. Accepted coefficients are left as supplied.
         """
         _validate_hermiticity(
             self._coefficients, self.masks, atol=_hermiticity_tolerance(atol)
         )
 
     def hamiltonian(self) -> np.ndarray:
-        """Reconstruct a new dense matrix from source-indexed coefficients.
-
-        ``c_mu(x)`` contributes to matrix entry ``[x xor mu, x]``: the row is
-        the destination and the column is the source. No centering or scaling
-        is applied, and any within-tolerance Hermiticity differences remain.
-        The matrix has ``2**n_qubits`` rows and columns, so this is a small-system
-        reference calculation, not a scalable circuit construction.
-        """
+        """Build the dense, unshifted H with source states indexing its columns."""
         matrix = np.zeros((self.system_dim, self.system_dim), dtype=np.complex128)
-        for move_index, mask in enumerate(self.masks):
-            for x in range(self.system_dim):
-                matrix[x ^ mask, x] += self._coefficients[move_index, x]
+        sources = np.arange(self.system_dim)
+        for row, mask in enumerate(self.masks):
+            matrix[sources ^ mask, sources] += self._coefficients[row]
         return matrix
 
     def shifted_hamiltonian(self) -> np.ndarray:
-        """Return a new dense ``H - shift*I`` matrix in the system basis.
-
-        Subtracting this energy offset changes only diagonal entries. The
-        automatic shift centers their real range; a caller-supplied shift is
-        used as given and need not center that range around zero.
-        """
-        return self.hamiltonian() - self.shift * np.eye(self.system_dim)
+        """Subtract the scalar energy shift from the diagonal of a new dense H."""
+        matrix = self.hamiltonian()
+        diagonal = np.diag_indices(self.system_dim)
+        matrix[diagonal] -= self.shift
+        return matrix
 
     def target_block(self) -> np.ndarray:
-        """Return the expected dense block ``(H - shift*I) / alpha``.
-
-        This is the mathematical reference for projecting all ancillas onto
-        zero. It doesn't simulate the circuit or include fixed-point encoding
-        and sparse pruning. Division rejects nonfinite results or a nonzero
-        component lost to zero. As with reconstruction, memory grows as 4**n.
-        """
+        """Return (H - shift*I)/alpha before sparse pruning or angle quantization."""
         return _divide_coefficients(
             self.shifted_hamiltonian(), self.alpha, context="target normalization"
         )
+
+
+def example_model() -> PMRModel:
+    """One system qubit with a diagonal shift and a complex off-diagonal move."""
+    return PMRModel.from_coefficients(
+        n_qubits=1,
+        masks=(0, 1),
+        coefficients=[[1.5, -0.5], [0.3 + 0.4j, 0.3 - 0.4j]],
+    )

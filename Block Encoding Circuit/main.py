@@ -15,7 +15,7 @@ from qiskit import QuantumCircuit, QuantumRegister
 
 from angle_phase_codec import AnglePhaseCodec
 from flag_rotation_oracle import FlagRotationOracle
-from model import PMRModel
+from model import PMRModel, example_model
 from move_oracle import MoveOracle
 from prep_oracle import PrepOracle
 from r_oracle import LowercaseROracle
@@ -53,22 +53,6 @@ class CircuitBuild:
     codec: AnglePhaseCodec
     registers: CircuitRegisters
     oracles: CircuitOracles
-
-
-def example_model() -> PMRModel:
-    """Return the one-qubit complex Hamiltonian used by the project."""
-    coefficients = np.asarray(
-        [
-            [1.5, -0.5],
-            [0.3 + 0.4j, 0.3 - 0.4j],
-        ],
-        dtype=np.complex128,
-    )
-    return PMRModel.from_coefficients(
-        n_qubits=1,
-        masks=(0b0, 0b1),
-        coefficients=coefficients,
-    )
 
 
 def create_registers(model: PMRModel, codec: AnglePhaseCodec) -> CircuitRegisters:
@@ -114,26 +98,11 @@ def build_fig5_circuit(
     phase_bits: int = 16,
     barriers: bool = True,
 ) -> CircuitBuild:
-    """Build PREP -> r -> R -> r dagger -> MOVE -> PREP dagger.
+    """Wire PREP, lookup, flag rotation, inverse lookup, MOVE and inverse PREP.
 
-    Parameters
-    ----------
-    model : PMRModel
-        Shared, validated source-indexed coefficients and centered row bounds.
-    theta_bits, phase_bits : int
-        Fixed-point angle widths accepted by the shared circuit codec. These
-        bits are real workspace qubits, not just classical precision settings.
-    barriers : bool
-        Separate the six steps visually. Disable for resource comparisons.
-
-    Returns
-    -------
-    CircuitBuild
-        The unitary circuit, registers, and independently inspectable oracles.
-        Its all-zero-ancilla block approximates ``(H - shift*I) / alpha`` through
-        angle quantization. Construction does not allocate a statevector; full
-        simulation of the default workspace is intentionally not supported by
-        the bounded extraction helper.
+    The all-zero-ancilla block approximates (H - shift*I)/alpha. The bit
+    widths set the precision of the coefficient lookup. Disable barriers
+    for resource comparisons. Building the circuit does not simulate it.
     """
     codec = AnglePhaseCodec(theta_bits=theta_bits, phase_bits=phase_bits)
     registers = create_registers(model, codec)
@@ -187,32 +156,13 @@ def build_fig5_circuit(
     )
 
 
-def _little_endian_bits(value: int, width: int) -> list[int]:
-    """Return integer bits in Qiskit's qubit-index order."""
-    return [(value >> bit) & 1 for bit in range(width)]
-
-
 def encoded_block_from_statevector(
     build: CircuitBuild,
     *,
     max_qubits: int = 16,
 ) -> np.ndarray:
-    """Return ``<0_ancilla,y|U|0_ancilla,x>`` for a bounded small circuit.
-
-    Parameters
-    ----------
-    build : CircuitBuild
-        Circuit and the system qubits whose order defines matrix row/columns.
-    max_qubits : int
-        Maximum full statevector width, checked before simulation. Use small
-        theta/phase widths rather than increasing this limit for default builds.
-
-    Returns
-    -------
-    numpy.ndarray
-        Unrenormalized complex block, using the actual Qiskit qubit positions.
-        No column-phase alignment is performed. All non-system qubits start
-        and end at zero, including any ancillary registers in the circuit.
+    """Extract the raw zero-ancilla amplitudes at the actual system-qubit positions.
+    The size guard applies before allocating a statevector.
     """
     return extract_encoded_block(
         build.circuit, build.registers.system, max_qubits=max_qubits

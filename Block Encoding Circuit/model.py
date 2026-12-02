@@ -6,7 +6,7 @@ a second set of centering, Hermiticity, bound, and array-ownership rules. Use
 rows and explicit positive bounds for an all-zero centered target.
 """
 
-from _shared_core import PMRModel, next_power_of_two
+from _shared_core import PMRModel, example_model, next_power_of_two
 
 
-__all__ = ["PMRModel", "next_power_of_two"]
+__all__ = ["PMRModel", "example_model", "next_power_of_two"]

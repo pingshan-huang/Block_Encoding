@@ -20,7 +20,7 @@ class FlagRotationBlock:
     def single_qubit_unitary(data: RotationData) -> np.ndarray:
         """Return Phase_0(phi) @ Ry(theta).
 
-        The upper-left entry is exactly the normalized complex coefficient.
+        The upper-left entry is the decoded, quantized VALUE.
         """
         rho = data.magnitude
         sine = float(np.sqrt(max(0.0, 1.0 - rho * rho)))

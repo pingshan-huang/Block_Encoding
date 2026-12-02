@@ -12,10 +12,10 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
-from pathlib import Path
 import platform
 import statistics
 import sys
+from pathlib import Path
 from time import perf_counter
 
 import numpy as np
@@ -43,10 +43,16 @@ def main() -> None:
     if 1 + args.theta_bits + args.phase_bits + move_bits + system_bits > 13:
         raise ValueError("benchmark limits total width to 13 qubits before construction")
     source_root = Path(args.source_root).resolve()
-    source_dir = source_root / ("code" if args.implementation == "monolithic" else "Block Encoding Circuit")
-    sys.path.insert(0, str(source_dir))
-    implementation = importlib.import_module("qiskit_fig5" if args.implementation == "monolithic" else "main")
-    builder = implementation.build_qiskit_fig5_circuit if args.implementation == "monolithic" else implementation.build_fig5_circuit
+    if args.implementation == "monolithic":
+        sys.path.insert(0, str(source_root / "code"))
+        implementation = importlib.import_module("qiskit_fig5")
+        builder = implementation.build_qiskit_fig5_circuit
+        model_module = importlib.import_module("pmr_model")
+    else:
+        sys.path.insert(0, str(source_root / "Block Encoding Circuit"))
+        implementation = importlib.import_module("main")
+        builder = implementation.build_fig5_circuit
+        model_module = importlib.import_module("model")
 
     if args.case == "example":
         expected_h = np.array([[1.5, .3-.4j], [.3+.4j, -.5]], dtype=complex)
@@ -56,21 +62,20 @@ def main() -> None:
         # Cover the represented 0.3+0.4j conservatively in both old and new models.
         # Identical supplied bounds isolate circuit changes from core validation.
         expected_bounds = [1., float(np.nextafter(.5, np.inf))]
-        PMRModel = importlib.import_module("pmr_model" if args.implementation == "monolithic" else "model").PMRModel
-        model = PMRModel.from_coefficients(1, masks, coefficients, bounds=expected_bounds, shift=shift)
     else:
-        PMRModel = importlib.import_module("pmr_model" if args.implementation == "monolithic" else "model").PMRModel
         coefficients = [[3, -1, 1, 0], [3+4j, 3-4j, -4+3j, -4-3j], [2j, 2, 2, -2j]]
         masks = [0, 1, 3]
         expected_bounds = [2., 5., 2.]
         shift, alpha = 1., 9.
-        model = PMRModel.from_coefficients(2, masks, coefficients, bounds=expected_bounds, shift=shift)
         expected_h = np.array([
             [3, 3-4j, 0, -2j],
             [3+4j, -1, 2, 0],
             [0, 2, 1, -4-3j],
             [2j, 0, -4+3j, 0],
         ], dtype=complex)
+    model = model_module.PMRModel.from_coefficients(
+        system_bits, masks, coefficients, bounds=expected_bounds, shift=shift
+    )
     expected = (expected_h-shift*np.eye(expected_h.shape[0]))/alpha
 
     # The independently specified target also audits the input-model adapter.

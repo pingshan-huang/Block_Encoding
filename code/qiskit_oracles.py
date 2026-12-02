@@ -192,9 +192,7 @@ def append_prep(
     remains a true inverse on the complete move-register Hilbert space.
     """
     _check_registers(circuit, (move, model.move_qubits))
-    amplitudes = np.zeros(model.move_dim, dtype=np.complex128)
-    amplitudes[: model.move_count] = np.sqrt(model.bounds / model.alpha)
-    gate = StatePreparation(amplitudes, label="PREP")
+    gate = StatePreparation(model.preparation_amplitudes(), label="PREP")
     if inverse:
         gate = gate.inverse()
         gate.label = "PREP_dg"
@@ -236,19 +234,26 @@ def append_flag_rotation(
     would erase valid small phases at high precision. No workspace bit changes.
     """
     _check_registers(circuit, (flag, 1), (workspace, r_table.workspace_bits))
-    rotations = {word: r_table.codec.decode_word(word) for word in r_table.active_words()}
-    rotations = {word: data for word, data in rotations.items()
-                 if data.theta_code != 0 or data.phase_code != 0}
-    for word in _pattern_walk(circuit, list(workspace), list(rotations)):
-        data = rotations[word]
+    controls = list(workspace)
+    target = flag[0]
+    words = [word for word in r_table.active_words() if word != 0]
+    flag_flipped = False
+    for word in _pattern_walk(circuit, controls, words):
+        data = r_table.codec.decode_word(word)
         if data.theta_code != 0:
-            _append_controlled_gate(circuit, RYGate(data.theta), list(workspace), [flag[0]])
+            if flag_flipped:
+                circuit.x(target)
+                flag_flipped = False
+            _append_controlled_gate(circuit, RYGate(data.theta), controls, [target])
         if data.phase_code != 0:
-            # Conjugating Phase by X puts the phase on flag zero, preserving
-            # its complex sign. It is not a global phase of the whole circuit.
-            circuit.x(flag[0])
-            _append_controlled_gate(circuit, PhaseGate(data.phase), list(workspace), [flag[0]])
-            circuit.x(flag[0])
+            # Phase acts on flag zero. Workspace control changes commute with
+            # the flag X, so consecutive phases can share this pair of flips.
+            if not flag_flipped:
+                circuit.x(target)
+                flag_flipped = True
+            _append_controlled_gate(circuit, PhaseGate(data.phase), controls, [target])
+    if flag_flipped:
+        circuit.x(target)
 
 
 def append_move(

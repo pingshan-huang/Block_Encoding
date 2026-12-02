@@ -8,36 +8,25 @@ from pmr_model import PMRModel, _finite_real_array
 
 
 class ValueOracle:
-    """Classical VALUE: c_tilde_mu(x) / b_mu, or zero on a zero-bound row.
+    """Classical VALUE table indexed by move row and source state.
 
-    ``x`` labels the source state and each row follows the model's mask order.
-    In exact arithmetic, the preparation weight ``b_mu / alpha`` times VALUE
-    gives ``c_tilde_mu(x) / alpha``, the coefficient of the expected block
-    ``(H - shift*I) / alpha``. This table doesn't include angle quantization
-    or sparse-simulator pruning and isn't a quantum circuit implementation.
-
-    The model checks that every bound covers its centered coefficients.
-    ``atol`` only allows roundoff in the normalized magnitude; it doesn't
-    treat tiny coefficients as zero or make an insufficient bound valid.
-    The model reference and tolerance are read-only. ``table`` returns a copy,
-    so callers can inspect or edit it without changing the cached values.
+    Each entry is the centered coefficient divided by its row bound, or zero
+    for a zero bound. Weighting the rows by b_mu/alpha gives the coefficients
+    of (H - shift*I)/alpha before any angle quantization or sparse pruning.
+    Public table access returns an independent copy.
     """
 
     def __init__(self, model: PMRModel, *, atol: float = 1e-12) -> None:
-        """Cache the model's normalized table after checking bounds and range.
-
-        Supply a validated model; this doesn't repeat its Hermiticity check.
-        ``atol`` must be finite, real, and nonnegative. It only allows roundoff
-        in the unit-magnitude check, independently of the model's Hermiticity
-        tolerance and exact bound-coverage checks.
+        """Cache VALUE for a validated model. The absolute tolerance applies only
+        to roundoff in the unit-magnitude check, independently of bound coverage.
         """
         self._model = model
         tolerance = _finite_real_array(atol, name="VALUE atol")
         if tolerance.ndim != 0 or tolerance < 0:
             raise ValueError("VALUE atol must be a finite nonnegative scalar")
-        self._atol = atol = float(tolerance)
+        self._atol = float(tolerance)
         normalized = model.normalized_coefficients()
-        if np.any(np.abs(normalized) > 1.0 + atol):
+        if np.any(np.abs(normalized) > 1.0 + self._atol):
             raise ValueError("normalized VALUE output exceeds unit magnitude")
         self._normalized = normalized
 

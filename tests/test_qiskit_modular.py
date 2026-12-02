@@ -61,11 +61,7 @@ def _load_interfaces():
         "_shared_core", "model", "value_oracle", "angle_phase_codec",
         "r_oracle", "prep_oracle", "move_oracle", "flag_rotation_oracle",
     )
-    with _temporary_module_aliases(("main", *dependencies)):
-        core_main = _load_module(
-            "_pmr_modular_test_core_main", CODE_DIRECTORY / "main.py"
-        )
-        sys.modules["main"] = core_main
+    with _temporary_module_aliases(dependencies):
         monolithic = _load_module(
             "_pmr_modular_test_monolithic", CODE_DIRECTORY / "qiskit_fig5.py"
         )
